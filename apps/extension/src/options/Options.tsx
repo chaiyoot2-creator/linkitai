@@ -4,7 +4,7 @@ import {
   type ProviderConfig,
   type ProviderId,
 } from '@likit/core';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { sendBgMessage } from '../shared/messages.js';
 import { DEFAULT_SETTINGS, type ExtensionSettings } from '../shared/storage.js';
 import {
@@ -33,6 +33,10 @@ export function Options() {
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [copiedCmd, setCopiedCmd] = useState('');
+  const loadedRef = useRef(false);
+  const skipNextAutoSaveRef = useRef(false);
+  const saveTimerRef = useRef<number | undefined>(undefined);
+  const bannerTimerRef = useRef<number | undefined>(undefined);
   const [piiSample, setPiiSample] = useState(
     'ติดต่อ somchai@company.co.th โทร 081-234-5678 บัตร 1-1007-00123-45-5 key=sk-proj-1234567890abcdefghijklmnop',
   );
@@ -53,9 +57,21 @@ export function Options() {
     }
   };
 
+  const showBanner = (message: string, ms = 2500) => {
+    setSavedBanner(message);
+    if (bannerTimerRef.current !== undefined) {
+      window.clearTimeout(bannerTimerRef.current);
+    }
+    if (ms > 0) {
+      bannerTimerRef.current = window.setTimeout(() => setSavedBanner(''), ms);
+    }
+  };
+
   useEffect(() => {
     void sendBgMessage({ type: 'GET_SETTINGS' }).then((res) => {
       if (res.ok) {
+        skipNextAutoSaveRef.current = true;
+        loadedRef.current = true;
         setSettings(res.data);
         if (res.data.provider === 'ollama') {
           void fetchOllamaModels(res.data.providerConfigs.ollama.baseUrl);
@@ -65,7 +81,31 @@ export function Options() {
     void sendBgMessage({ type: 'GET_UPDATE_STATUS' }).then((res) => {
       if (res.ok) setUpdateStatus(res.data);
     });
+    return () => {
+      if (saveTimerRef.current !== undefined) window.clearTimeout(saveTimerRef.current);
+      if (bannerTimerRef.current !== undefined) window.clearTimeout(bannerTimerRef.current);
+    };
   }, []);
+
+  useEffect(() => {
+    if (!loadedRef.current) return;
+    if (skipNextAutoSaveRef.current) {
+      skipNextAutoSaveRef.current = false;
+      return;
+    }
+    if (saveTimerRef.current !== undefined) {
+      window.clearTimeout(saveTimerRef.current);
+    }
+    saveTimerRef.current = window.setTimeout(() => {
+      saveTimerRef.current = undefined;
+      void sendBgMessage({ type: 'SAVE_SETTINGS', settings }).then((res) => {
+        if (res.ok) {
+          const label = PROVIDER_DEFAULTS[settings.provider].label;
+          showBanner(`บันทึกอัตโนมัติแล้ว · กำลังใช้งาน ${label}`, 2200);
+        }
+      });
+    }, 350);
+  }, [settings]);
 
   const activeConfig = settings.providerConfigs[settings.provider];
   const activeDefaults = PROVIDER_DEFAULTS[settings.provider];
@@ -86,12 +126,21 @@ export function Options() {
     }));
   };
 
-  const handleSave = async () => {
-    const res = await sendBgMessage({ type: 'SAVE_SETTINGS', settings });
+  const handleSave = async (override?: Partial<ExtensionSettings>, customBanner?: string) => {
+    if (saveTimerRef.current !== undefined) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = undefined;
+    }
+    const payload = override ? { ...settings, ...override } : settings;
+    const res = await sendBgMessage({ type: 'SAVE_SETTINGS', settings: payload });
     if (res.ok) {
+      skipNextAutoSaveRef.current = true;
       setSettings(res.data);
-      setSavedBanner('บันทึกการตั้งค่าเรียบร้อย (เก็บเฉพาะในเครื่องของคุณ)');
-      setTimeout(() => setSavedBanner(''), 3000);
+      const label = PROVIDER_DEFAULTS[res.data.provider].label;
+      showBanner(
+        customBanner ?? `บันทึกการตั้งค่าเรียบร้อย · กำลังใช้งาน ${label} (เก็บเฉพาะในเครื่องของคุณ)`,
+        3000,
+      );
     }
   };
 
@@ -166,6 +215,12 @@ export function Options() {
         <div className="provider-grid">
           {PROVIDERS.map((pid) => {
             const meta = PROVIDER_DEFAULTS[pid];
+            const hasKey = settings.providerConfigs[pid].apiKey.trim().length > 0;
+            const statusText = !meta.requiresKey
+              ? 'ฟรี / ในเครื่อง'
+              : hasKey
+                ? '✓ มี API Key'
+                : 'ยังไม่มี Key';
             return (
               <button
                 key={pid}
@@ -180,10 +235,33 @@ export function Options() {
                 }}
               >
                 <strong>{meta.label}</strong>
-                <span>{meta.requiresKey ? 'ต้องใช้ API Key' : 'ฟรี / ในเครื่อง'}</span>
+                <span style={{ color: meta.requiresKey && hasKey ? '#047857' : undefined, fontWeight: meta.requiresKey && hasKey ? 600 : undefined }}>
+                  {statusText}
+                </span>
               </button>
             );
           })}
+        </div>
+
+        <div className="actions">
+          <span
+            className={`badge ${
+              !activeDefaults.requiresKey || activeConfig.apiKey.trim().length > 0
+                ? 'ok'
+                : 'err'
+            }`}
+          >
+            กำลังใช้งาน: {activeDefaults.label} (
+            {!activeDefaults.requiresKey
+              ? 'ไม่ต้องใช้ Key'
+              : activeConfig.apiKey.trim().length > 0
+                ? 'มี API Key แล้ว'
+                : 'ยังไม่ได้ใส่ API Key'}
+            )
+          </span>
+          <span className="badge">
+            โหมด: {settings.mode === 'hybrid' ? 'Hybrid AI' : 'Local-Only'}
+          </span>
         </div>
 
         <div className="row">
@@ -298,15 +376,10 @@ export function Options() {
             type="button"
             className="btn"
             onClick={() =>
-              void sendBgMessage({
-                type: 'SAVE_SETTINGS',
-                settings: { ...settings, mode: 'hybrid' },
-              }).then((res) => {
-                if (res.ok) {
-                  setSettings(res.data);
-                  setSavedBanner('บันทึกและเปิดใช้งานโหมด Hybrid AI เรียบร้อย');
-                }
-              })
+              void handleSave(
+                { mode: 'hybrid' },
+                `บันทึกและเปิดใช้งาน Hybrid AI (${activeDefaults.label}) เรียบร้อย`,
+              )
             }
           >
             บันทึก &amp; เปิด Hybrid AI

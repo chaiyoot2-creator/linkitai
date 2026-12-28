@@ -1,7 +1,7 @@
 import type { CheckResult, LanguageMode, ToneProfile, WritingIssue } from '@likit/core';
 import { useEffect, useState } from 'react';
 import { sendBgMessage } from '../shared/messages.js';
-import type { PublicSettings } from '../shared/storage.js';
+import { STORAGE_KEY, type PublicSettings } from '../shared/storage.js';
 import type { UpdateStatus } from '../shared/updater.js';
 
 const SAMPLE_TEXT =
@@ -24,6 +24,17 @@ export function Popup() {
       if (res.ok) setUpdateStatus(res.data);
     });
 
+    const handleStorageChange = (
+      changes: Record<string, chrome.storage.StorageChange>,
+      areaName: string,
+    ) => {
+      if (areaName !== 'local' || !changes[STORAGE_KEY]) return;
+      void sendBgMessage({ type: 'GET_PUBLIC_SETTINGS' }).then((res) => {
+        if (res.ok) setSettings(res.data);
+      });
+    };
+    chrome.storage?.onChanged?.addListener(handleStorageChange);
+
     if (chrome.tabs?.query) {
       chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
         const url = tabs[0]?.url;
@@ -38,6 +49,10 @@ export function Popup() {
         }
       });
     }
+
+    return () => {
+      chrome.storage?.onChanged?.removeListener(handleStorageChange);
+    };
   }, []);
 
   const updateSetting = async (patch: Record<string, unknown>) => {
@@ -294,7 +309,9 @@ export function Popup() {
       <footer className="footer">
         <span>
           v{updateStatus?.currentVersion ?? chrome.runtime.getManifest?.().version ?? '0.1.0'} ·{' '}
-          {settings?.aiConfigured ? 'BYOK Ready' : 'ยังไม่ได้ใส่ API Key'}
+          {settings?.aiConfigured
+            ? `BYOK Ready (${settings.provider})`
+            : `ยังไม่ได้ใส่ API Key (${settings?.provider ?? 'gemini'})`}
         </span>
         <button
           type="button"
