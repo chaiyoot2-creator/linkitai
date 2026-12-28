@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ContentEditableAdapter } from '../src/content/adapters/contenteditable.js';
 import { isEligibleElement } from '../src/content/adapters/eligibility.js';
 import { TextAreaAdapter } from '../src/content/adapters/textarea.js';
-import { ShadowOverlayHost } from '../src/content/overlay/shadow-host.js';
+import { computePillPosition, ShadowOverlayHost } from '../src/content/overlay/shadow-host.js';
 
 describe('field eligibility', () => {
   it('excludes password, hidden, cc fields, and opt-out attributes', () => {
@@ -166,5 +166,43 @@ describe('ShadowOverlayHost', () => {
     overlay.destroy();
     adapter.destroy();
     ta.remove();
+  });
+});
+
+describe('computePillPosition', () => {
+  const pill = { width: 72, height: 22 };
+  const viewport = { width: 1200, height: 800 };
+
+  it('places outside-right for a centered compact input box without overlapping text', () => {
+    const field = { top: 600, right: 900, bottom: 680, left: 200, width: 700, height: 80 };
+    const pos = computePillPosition(field, pill, viewport);
+    expect(pos.placement).toBe('outside-right');
+    expect(pos.left).toBe(908);
+    expect(pos.left).toBeGreaterThan(field.right);
+    expect(pos.top).toBe(658);
+  });
+
+  it('falls back to outside-top when right edge is tight', () => {
+    const field = { top: 600, right: 1195, bottom: 680, left: 100, width: 1095, height: 80 };
+    const pos = computePillPosition(field, pill, viewport);
+    expect(pos.placement).toBe('outside-top');
+    expect(pos.top).toBe(570);
+    expect(pos.top + pill.height).toBeLessThan(field.top);
+  });
+
+  it('falls back to outside-bottom when right and top edges have no room', () => {
+    const field = { top: 10, right: 1195, bottom: 120, left: 100, width: 1095, height: 110 };
+    const pos = computePillPosition(field, pill, viewport);
+    expect(pos.placement).toBe('outside-bottom');
+    expect(pos.top).toBe(128);
+    expect(pos.top).toBeGreaterThan(field.bottom);
+  });
+
+  it('respects manualOffset clamped within viewport bounds', () => {
+    const field = { top: 200, right: 900, bottom: 300, left: 200, width: 700, height: 100 };
+    const pos = computePillPosition(field, pill, viewport, { dx: 500, dy: 900 });
+    expect(pos.placement).toBe('manual');
+    expect(pos.left).toBe(1200 - 72 - 8);
+    expect(pos.top).toBe(800 - 22 - 8);
   });
 });

@@ -20,6 +20,62 @@ export interface OverlayState {
   tone: ToneProfile;
 }
 
+export type PillPlacement = 'outside-right' | 'outside-top' | 'outside-bottom' | 'corner' | 'manual';
+
+export function computePillPosition(
+  fieldRect: Pick<DOMRect, 'top' | 'right' | 'bottom' | 'left' | 'width' | 'height'>,
+  pillSize: { width: number; height: number },
+  viewport: { width: number; height: number },
+  manualOffset?: { dx: number; dy: number } | null,
+): { left: number; top: number; placement: PillPlacement } {
+  const GAP = 8;
+  const EDGE = 8;
+  const maxLeft = Math.max(EDGE, viewport.width - pillSize.width - EDGE);
+  const maxTop = Math.max(EDGE, viewport.height - pillSize.height - EDGE);
+
+  if (manualOffset) {
+    return {
+      left: clamp(fieldRect.right + manualOffset.dx, EDGE, maxLeft),
+      top: clamp(fieldRect.bottom + manualOffset.dy, EDGE, maxTop),
+      placement: 'manual',
+    };
+  }
+
+  // 1. Outside right (preferred — keeps typed text, toolbars, and Send buttons clear)
+  if (fieldRect.right + GAP + pillSize.width <= viewport.width - EDGE) {
+    return {
+      left: fieldRect.right + GAP,
+      top: clamp(fieldRect.bottom - pillSize.height, EDGE, maxTop),
+      placement: 'outside-right',
+    };
+  }
+
+  // 2. Outside top-right border
+  if (fieldRect.top - GAP - pillSize.height >= EDGE) {
+    return {
+      left: clamp(fieldRect.right - pillSize.width, EDGE, maxLeft),
+      top: fieldRect.top - GAP - pillSize.height,
+      placement: 'outside-top',
+    };
+  }
+
+  // 3. Outside bottom-right border
+  if (fieldRect.bottom + GAP + pillSize.height <= viewport.height - EDGE) {
+    return {
+      left: clamp(fieldRect.right - pillSize.width, EDGE, maxLeft),
+      top: fieldRect.bottom + GAP,
+      placement: 'outside-bottom',
+    };
+  }
+
+  // 4. Fullscreen edge-to-edge fallback
+  return {
+    left: Math.max(EDGE, viewport.width - pillSize.width - 12),
+    top: Math.max(EDGE, viewport.height - pillSize.height - 12),
+    placement: 'corner',
+  };
+}
+
 function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, val));
 }
@@ -41,6 +97,9 @@ export class ShadowOverlayHost {
   private activeIssueId: string | null = null;
   private panelOpen = false;
   private adapter: FieldAdapter | null = null;
+  private manualOffset: { dx: number; dy: number } | null = null;
+  private didDrag = false;
+  private cleanupDragListeners: (() => void) | null = null;
   private state: OverlayState = {
     issues: [],
     busy: false,
@@ -70,10 +129,63 @@ export class ShadowOverlayHost {
     this.pill.className = 'likit-pill';
     this.pill.style.display = 'none';
     stopHostModalDismiss(this.pill);
+    this.pill.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || !this.adapter) return;
+      this.didDrag = false;
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const pillRect = this.pill.getBoundingClientRect();
+      const originLeft = pillRect.left;
+      const originTop = pillRect.top;
+      const fieldRect = this.adapter.getVisibleRect();
+      const pillWidth = this.pill.offsetWidth || 72;
+      const pillHeight = this.pill.offsetHeight || 22;
+
+      const onMove = (moveEvent: PointerEvent) => {
+        const dx = moveEvent.clientX - startX;
+        const dy = moveEvent.clientY - startY;
+        if (!this.didDrag && Math.hypot(dx, dy) > 4) {
+          this.didDrag = true;
+          this.pill.classList.add('likit-pill--dragging');
+        }
+        if (!this.didDrag) return;
+        const nextLeft = clamp(originLeft + dx, 8, Math.max(8, window.innerWidth - pillWidth - 8));
+        const nextTop = clamp(originTop + dy, 8, Math.max(8, window.innerHeight - pillHeight - 8));
+        this.manualOffset = {
+          dx: nextLeft - fieldRect.right,
+          dy: nextTop - fieldRect.bottom,
+        };
+        this.pill.style.left = `${nextLeft}px`;
+        this.pill.style.top = `${nextTop}px`;
+      };
+
+      const onUp = () => {
+        this.pill.classList.remove('likit-pill--dragging');
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
+        this.cleanupDragListeners = null;
+      };
+
+      this.cleanupDragListeners?.();
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
+      this.cleanupDragListeners = onUp;
+    });
     this.pill.addEventListener('click', () => {
+      if (this.didDrag) {
+        this.didDrag = false;
+        return;
+      }
       this.activeIssueId = null;
       this.panelOpen = !this.panelOpen;
       this.renderPopover();
+    });
+    this.pill.addEventListener('dblclick', (e) => {
+      e.preventDefault();
+      this.manualOffset = null;
+      this.render();
     });
 
     this.layer.append(this.underlinesLayer, this.pill);
@@ -193,16 +305,25 @@ export class ShadowOverlayHost {
         : errCount === 0
           ? 'Likit ✓'
           : `Likit ${errCount}`;
+    const dragHint = 'ลากย้ายตำแหน่งได้ · ดับเบิลคลิกเพื่อรีเซ็ต';
     this.pill.title = hasAiFailure
-      ? `AI เชื่อมต่อไม่ได้: ${this.state.aiError}`
-      : 'Likit AI';
+      ? `AI เชื่อมต่อไม่ได้: ${this.state.aiError} (${dragHint})`
+      : `Likit AI (${dragHint})`;
     this.pill.append(dot, label);
 
-    const pillLeft = clamp(fieldRect.right - 84, 8, window.innerWidth - 96);
-    const pillTop = clamp(fieldRect.bottom - 32, 8, window.innerHeight - 36);
-    this.pill.style.left = `${pillLeft}px`;
-    this.pill.style.top = `${pillTop}px`;
     this.pill.style.display = 'inline-flex';
+    const pillSize = {
+      width: this.pill.offsetWidth || 72,
+      height: this.pill.offsetHeight || 22,
+    };
+    const pos = computePillPosition(
+      fieldRect,
+      pillSize,
+      { width: window.innerWidth, height: window.innerHeight },
+      this.manualOffset,
+    );
+    this.pill.style.left = `${pos.left}px`;
+    this.pill.style.top = `${pos.top}px`;
 
     // 3. Keep popover aligned
     if (this.activeIssueId && activeAnchorRect) {
@@ -407,6 +528,7 @@ export class ShadowOverlayHost {
   }
 
   destroy(): void {
+    this.cleanupDragListeners?.();
     this.detach();
     this.host.remove();
   }

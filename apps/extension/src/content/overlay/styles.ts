@@ -53,25 +53,34 @@ export const OVERLAY_CSS = `
   pointer-events: auto;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 26px;
-  padding: 0 9px;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
   border-radius: 999px;
   background: #0f172a;
   color: #f8fafc;
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
   line-height: 1;
-  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.24);
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.2);
   border: 1px solid rgba(255, 255, 255, 0.14);
-  cursor: pointer;
+  cursor: grab;
+  opacity: 0.86;
   user-select: none;
-  transition: transform 0.12s ease, background 0.12s ease;
+  touch-action: none;
+  transition: transform 0.12s ease, background 0.12s ease, opacity 0.12s ease;
 }
 
 .likit-pill:hover {
   transform: translateY(-1px);
   background: #1e293b;
+  opacity: 1;
+}
+
+.likit-pill--dragging {
+  cursor: grabbing;
+  opacity: 1;
+  transition: none;
 }
 
 .likit-pill__dot {
