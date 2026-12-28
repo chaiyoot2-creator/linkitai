@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="th">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Likit AI — E2E Playground Fixture</title>
+    <style>
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans Thai", sans-serif;
+        max-width: 820px;
+        margin: 32px auto;
+        padding: 0 20px 80px;
+        background: #f8fafc;
+        color: #0f172a;
+      }
+      h1 {
+        margin-bottom: 6px;
+      }
+      .card {
+        background: #fff;
+        border: 1px solid #e2e8f0;
+        border-radius: 12px;
+        padding: 18px;
+        margin-top: 18px;
+      }
+      textarea,
+      .editor,
+      input {
+        width: 100%;
+        box-sizing: border-box;
+        border: 1px solid #cbd5e1;
+        border-radius: 8px;
+        padding: 12px;
+        font-family: inherit;
+        font-size: 14px;
+        line-height: 1.65;
+      }
+      textarea {
+        min-height: 140px;
+      }
+      .editor {
+        min-height: 120px;
+        background: #fff;
+      }
+      .row {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px;
+      }
+      small {
+        color: #64748b;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Likit AI — สนามทดสอบ Chrome Extension (TH ↔ EN)</h1>
+    <small>คลิกที่ช่องข้อความด้านล่างหลังจาก Load Unpacked <code>apps/extension/dist</code> เพื่อทดสอบเส้นใต้, Popover และ PII Shield</small>
+
+    <div class="card">
+      <h3>1. Standard &lt;textarea&gt; (ไทย + อังกฤษ + คำทับศัพท์ + สระ เ+เ + PII)</h3>
+      <textarea id="main-textarea">สวัสดีคะ ช่วยอนุญาติให้ทีมอัพเดทเอกสารReportเเบบนี้ด้วยนะค่ะ ขอบคุณมากๆ
+สำหรับ teh the next step กรุณาตรวจสอบ a apple , และติดต่อ somchai@example.com โทร 081-234-5678 หรือเลขบัตร 1-1007-00123-45-5</textarea>
+    </div>
+
+    <div class="card">
+      <h3>2. Rich contenteditable (จำลอง Gmail / Notion / ProseMirror)</h3>
+      <div id="rich-editor" class="editor" contenteditable="true">
+        <p>ขอบคุณคะสำหรับไฟล์โปรเจคเวอร์ชั่นล่าสุด</p>
+        <p>Please recieve our seperate note about teh schedule.</p>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>3. Safety Exclusion Check (Extension ต้องไม่ยุ่งกับช่องเหล่านี้)</h3>
+      <div class="row">
+        <div>
+          <label>Password input (ต้องถูกข้าม)</label>
+          <input type="password" value="อนุญาติ secret123" />
+        </div>
+        <div>
+          <label>Opt-out <code>data-likit="false"</code> (ต้องถูกข้าม)</label>
+          <input type="text" data-likit="false" value="นะค่ะ อนุญาติ teh" />
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

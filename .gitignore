@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.turbo/
+coverage/
+*.log
+*.exe
+.DS_Store
+.env
+.env.*

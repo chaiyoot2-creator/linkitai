@@ -1,0 +1,54 @@
+{
+  "manifest_version": 3,
+  "name": "Likit AI — Thai & English Writing Assistant",
+  "short_name": "Likit AI",
+  "version": "0.1.0",
+  "homepage_url": "https://github.com/chaiyoot2-creator/linkitai",
+  "description": "Local-first bilingual Thai & English (TH↔EN) grammar, คะ/ค่ะ register, Royal Institute loanword checker with PII masking and BYOK AI.",
+  "permissions": ["storage", "activeTab", "alarms", "declarativeNetRequestWithHostAccess"],
+  "host_permissions": [
+    "https://generativelanguage.googleapis.com/*",
+    "https://api.openai.com/*",
+    "https://openrouter.ai/*",
+    "https://api.github.com/*",
+    "http://localhost/*",
+    "http://127.0.0.1/*"
+  ],
+  "declarative_net_request": {
+    "rule_resources": [
+      {
+        "id": "ollama_origin_fix",
+        "enabled": true,
+        "path": "rules/ollama-cors.json"
+      }
+    ]
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "Likit AI — Thai & English Checker",
+    "default_popup": "popup/index.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "options_page": "options/index.html",
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*", "file://*/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
