@@ -2,7 +2,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { ContentEditableAdapter } from '../src/content/adapters/contenteditable.js';
 import { isEligibleElement } from '../src/content/adapters/eligibility.js';
 import { TextAreaAdapter } from '../src/content/adapters/textarea.js';
-import { computePillPosition, ShadowOverlayHost } from '../src/content/overlay/shadow-host.js';
+import {
+  computePillPosition,
+  resolveVisualContainerRect,
+  ShadowOverlayHost,
+} from '../src/content/overlay/shadow-host.js';
 
 describe('field eligibility', () => {
   it('excludes password, hidden, cc fields, and opt-out attributes', () => {
@@ -173,29 +177,37 @@ describe('computePillPosition', () => {
   const pill = { width: 72, height: 22 };
   const viewport = { width: 1200, height: 800 };
 
-  it('places outside-right for a centered compact input box without overlapping text', () => {
-    const field = { top: 600, right: 900, bottom: 680, left: 200, width: 700, height: 80 };
-    const pos = computePillPosition(field, pill, viewport);
-    expect(pos.placement).toBe('outside-right');
-    expect(pos.left).toBe(908);
-    expect(pos.left).toBeGreaterThan(field.right);
-    expect(pos.top).toBe(658);
-  });
-
-  it('falls back to outside-top when right edge is tight', () => {
-    const field = { top: 600, right: 1195, bottom: 680, left: 100, width: 1095, height: 80 };
+  it('prefers outside-top for chat/compact input boxes so text and right-side buttons stay clear', () => {
+    const field = { top: 600, right: 900, bottom: 642, left: 200, width: 700, height: 42 };
     const pos = computePillPosition(field, pill, viewport);
     expect(pos.placement).toBe('outside-top');
-    expect(pos.top).toBe(570);
+    expect(pos.top).toBe(572);
     expect(pos.top + pill.height).toBeLessThan(field.top);
+    expect(pos.left).toBe(828);
   });
 
-  it('falls back to outside-bottom when right and top edges have no room', () => {
-    const field = { top: 10, right: 1195, bottom: 120, left: 100, width: 1095, height: 110 };
+  it('falls back to outside-bottom when field sits near the top edge of viewport', () => {
+    const field = { top: 10, right: 900, bottom: 52, left: 200, width: 700, height: 42 };
     const pos = computePillPosition(field, pill, viewport);
     expect(pos.placement).toBe('outside-bottom');
-    expect(pos.top).toBe(128);
+    expect(pos.top).toBe(58);
     expect(pos.top).toBeGreaterThan(field.bottom);
+  });
+
+  it('falls back to outside-right when field spans vertically with room on the right', () => {
+    const field = { top: 10, right: 900, bottom: 790, left: 200, width: 700, height: 780 };
+    const pos = computePillPosition(field, pill, viewport);
+    expect(pos.placement).toBe('outside-right');
+    expect(pos.left).toBe(906);
+    expect(pos.left).toBeGreaterThan(field.right);
+  });
+
+  it('falls back to outside-left when right, top, and bottom edges have no room', () => {
+    const field = { top: 10, right: 1195, bottom: 790, left: 200, width: 995, height: 780 };
+    const pos = computePillPosition(field, pill, viewport);
+    expect(pos.placement).toBe('outside-left');
+    expect(pos.left).toBe(122);
+    expect(pos.left + pill.width).toBeLessThan(field.left);
   });
 
   it('respects manualOffset clamped within viewport bounds', () => {
@@ -204,5 +216,52 @@ describe('computePillPosition', () => {
     expect(pos.placement).toBe('manual');
     expect(pos.left).toBe(1200 - 72 - 8);
     expect(pos.top).toBe(800 - 22 - 8);
+  });
+});
+
+describe('resolveVisualContainerRect', () => {
+  it('detects outer bordered chat composer wrapper around inner editable + buttons', () => {
+    const composer = document.createElement('div');
+    composer.style.border = '1px solid #0ea5e9';
+    composer.style.borderRadius = '8px';
+
+    const editor = document.createElement('div');
+    editor.contentEditable = 'true';
+    const sendBtn = document.createElement('button');
+    sendBtn.textContent = 'Send';
+    composer.append(editor, sendBtn);
+    document.body.appendChild(composer);
+
+    vi.spyOn(editor, 'getBoundingClientRect').mockReturnValue(new DOMRect(108, 708, 180, 24));
+    vi.spyOn(composer, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 700, 280, 40));
+
+    const anchor = resolveVisualContainerRect(editor);
+    expect(anchor.left).toBe(100);
+    expect(anchor.top).toBe(700);
+    expect(anchor.right).toBe(380);
+    expect(anchor.bottom).toBe(740);
+
+    const pos = computePillPosition(anchor, { width: 72, height: 22 }, { width: 1200, height: 800 });
+    expect(pos.placement).toBe('outside-top');
+    expect(pos.top + 22).toBeLessThan(anchor.top);
+
+    composer.remove();
+  });
+
+  it('does not climb into huge page layout containers', () => {
+    const pagePanel = document.createElement('div');
+    pagePanel.style.border = '1px solid #ccc';
+    const input = document.createElement('input');
+    pagePanel.appendChild(input);
+    document.body.appendChild(pagePanel);
+
+    vi.spyOn(input, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 700, 260, 36));
+    vi.spyOn(pagePanel, 'getBoundingClientRect').mockReturnValue(new DOMRect(50, 50, 500, 720));
+
+    const anchor = resolveVisualContainerRect(input);
+    expect(anchor.top).toBe(700);
+    expect(anchor.height).toBe(36);
+
+    pagePanel.remove();
   });
 });

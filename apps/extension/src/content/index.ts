@@ -8,7 +8,9 @@ import { ShadowOverlayHost } from './overlay/shadow-host.js';
 
 let activeAdapter: FieldAdapter | null = null;
 let overlay: ShadowOverlayHost | null = null;
+let resizeObserver: ResizeObserver | null = null;
 let debounceTimer: number | undefined;
+let blurTimer: number | undefined;
 let rafId: number | undefined;
 let checkSeq = 0;
 let ignoredKeys = new Set<string>();
@@ -71,6 +73,16 @@ function ensureOverlay(): ShadowOverlayHost {
           scheduleCheck(150);
         } else {
           overlay?.update({ busy: false, aiError: res.error });
+        }
+      });
+    },
+    onDisableDomain() {
+      const host = window.location.hostname;
+      if (!host) return;
+      void sendBgMessage({ type: 'TOGGLE_DOMAIN', domain: host, disabled: true }).then((res) => {
+        if (res.ok) {
+          currentSettings = res.data;
+          detachActive();
         }
       });
     },
@@ -143,18 +155,45 @@ function detachActive(): void {
     window.clearTimeout(debounceTimer);
     debounceTimer = undefined;
   }
+  if (blurTimer !== undefined) {
+    window.clearTimeout(blurTimer);
+    blurTimer = undefined;
+  }
+  if (resizeObserver) {
+    resizeObserver.disconnect();
+    resizeObserver = null;
+  }
   if (activeAdapter) {
     activeAdapter.element.removeEventListener('input', handleInput);
     activeAdapter.element.removeEventListener('compositionend', handleInput);
     activeAdapter.element.removeEventListener('paste', handleInput);
     activeAdapter.element.removeEventListener('scroll', scheduleReposition);
+    activeAdapter.element.removeEventListener('focusout', handleFocusOut);
     activeAdapter.destroy();
     activeAdapter = null;
   }
   overlay?.detach();
 }
 
+function handleFocusOut(): void {
+  if (blurTimer !== undefined) {
+    window.clearTimeout(blurTimer);
+  }
+  blurTimer = window.setTimeout(() => {
+    blurTimer = undefined;
+    if (!activeAdapter) return;
+    if (overlay?.isInteracting()) return;
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement) {
+      if (focused === activeAdapter.element || activeAdapter.element.contains(focused)) return;
+      if (focused.closest('likit-overlay')) return;
+    }
+    detachActive();
+  }, 150);
+}
+
 function handleInput(): void {
+  scheduleReposition();
   scheduleCheck();
 }
 
@@ -163,7 +202,14 @@ function attachElement(el: HTMLElement): void {
     detachActive();
     return;
   }
-  if (activeAdapter?.element === el) return;
+  if (blurTimer !== undefined) {
+    window.clearTimeout(blurTimer);
+    blurTimer = undefined;
+  }
+  if (activeAdapter?.element === el) {
+    scheduleReposition();
+    return;
+  }
 
   detachActive();
   ignoredKeys = new Set();
@@ -172,6 +218,14 @@ function attachElement(el: HTMLElement): void {
   el.addEventListener('compositionend', handleInput);
   el.addEventListener('paste', handleInput);
   el.addEventListener('scroll', scheduleReposition, { passive: true });
+  el.addEventListener('focusout', handleFocusOut);
+  if (typeof ResizeObserver !== 'undefined') {
+    resizeObserver = new ResizeObserver(() => scheduleReposition());
+    resizeObserver.observe(el);
+    if (el.parentElement && el.parentElement !== document.body) {
+      resizeObserver.observe(el.parentElement);
+    }
+  }
   ensureOverlay().attach(activeAdapter);
   scheduleCheck(80);
 }

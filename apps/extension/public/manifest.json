@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Likit AI — Thai & English Writing Assistant",
   "short_name": "Likit AI",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "homepage_url": "https://github.com/chaiyoot2-creator/linkitai",
   "description": "Local-first bilingual Thai & English (TH↔EN) grammar, คะ/ค่ะ register, Royal Institute loanword checker with PII masking and BYOK AI.",
   "permissions": ["storage", "activeTab", "alarms", "declarativeNetRequestWithHostAccess"],
